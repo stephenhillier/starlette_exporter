@@ -20,7 +20,11 @@ from starlette_exporter import (
     handle_metrics,
     handle_openmetrics,
 )
-from starlette_exporter.optional_metrics import request_body_size, response_body_size
+from starlette_exporter.optional_metrics import (
+    exceptions,
+    request_body_size,
+    response_body_size,
+)
 
 
 @pytest.fixture
@@ -665,6 +669,45 @@ class TestOptionalMetrics:
         ]
         rec_size = rec_size_metric[0].split("} ")[1]
         assert float(rec_size) > 0.1
+
+    def test_exceptions_metric_not_registered_by_default(self, testapp):
+        client = TestClient(testapp(), raise_server_exceptions=False)
+        client.get("/unhandled")
+        metrics = client.get("/metrics").content.decode()
+        assert "starlette_exceptions_total" not in metrics
+
+    def test_exceptions_metric_counts_unhandled_exceptions(self, testapp):
+        app = testapp(optional_metrics=[exceptions])
+        client = TestClient(app, raise_server_exceptions=False)
+        client.get("/200")
+        client.get("/500")
+        with pytest.raises(KeyError):
+            TestClient(app, raise_server_exceptions=True).get("/unhandled/abc")
+        client.get("/unhandled/def")
+        metrics = client.get("/metrics").content.decode()
+
+        assert (
+            """starlette_exceptions_total{app_name="starlette",exception_type="KeyError",method="GET",path="/unhandled/{test_param}"} 2.0"""
+            in metrics
+        ), metrics
+        assert 'path="/200"' not in "\n".join(
+            s for s in metrics.split("\n") if "starlette_exceptions_total" in s
+        )
+        assert 'path="/500"' not in "\n".join(
+            s for s in metrics.split("\n") if "starlette_exceptions_total" in s
+        )
+
+    def test_exceptions_metric_with_response_header_label(self, testapp):
+        labels = {"foo": from_response_header("foo")}
+        app = testapp(optional_metrics=[exceptions], labels=labels)
+        client = TestClient(app, raise_server_exceptions=False)
+        with pytest.raises(KeyError):
+            TestClient(app, raise_server_exceptions=True).get("/unhandled")
+        metrics = client.get("/metrics").content.decode()
+        assert (
+            """starlette_exceptions_total{app_name="starlette",exception_type="KeyError",foo="",method="GET",path="/unhandled"} 1.0"""
+            in metrics
+        ), metrics
 
 
 class TestAlwaysUseIntStatus:
