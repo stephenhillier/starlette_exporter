@@ -284,6 +284,33 @@ class PrometheusMiddleware:
             pass
 
     @property
+    def exceptions_count(self):
+        """
+        Optional metric tracking unhandled exceptions raised per route and exception type.
+        """
+        if (
+            self.optional_metrics_list is not None
+            and optional_metrics.exceptions in self.optional_metrics_list
+        ):
+            metric_name = f"{self.prefix}_exceptions_total"
+            if metric_name not in PrometheusMiddleware._metrics:
+                PrometheusMiddleware._metrics[metric_name] = Counter(
+                    metric_name,
+                    "Total unhandled exceptions",
+                    (
+                        "method",
+                        "path",
+                        "exception_type",
+                        "app_name",
+                        *self.request_labels.keys(),
+                        *self.response_labels.keys(),
+                    ),
+                )
+            return PrometheusMiddleware._metrics[metric_name]
+        else:
+            pass
+
+    @property
     def request_time(self):
         metric_name = f"{self.prefix}_request_duration_seconds"
         if metric_name not in PrometheusMiddleware._metrics:
@@ -541,4 +568,22 @@ class PrometheusMiddleware:
         self.request_time.labels(*labels).observe(end - begin, **extra)
 
         if exception:
+            if (
+                self.optional_metrics_list is not None
+                and optional_metrics.exceptions in self.optional_metrics_list
+                and self.exceptions_count is not None
+            ):
+                exc_response_labels = (
+                    response_labels
+                    if len(response_labels) == len(self.response_labels)
+                    else [""] * len(self.response_labels)
+                )
+                self.exceptions_count.labels(
+                    method,
+                    path,
+                    type(exception).__name__,
+                    self.app_name,
+                    *request_labels,
+                    *exc_response_labels,
+                ).inc(**extra)
             raise exception

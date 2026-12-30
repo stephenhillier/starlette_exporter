@@ -17,8 +17,10 @@ app.add_middleware(PrometheusMiddleware, optional_metrics=[response_body_size, r
 
 response_body_size = "response_body_size"
 request_body_size = "request_body_size"
+exceptions = "exceptions"
 
 all_metrics = [
     response_body_size,
     request_body_size,
+    exceptions,
 ]
